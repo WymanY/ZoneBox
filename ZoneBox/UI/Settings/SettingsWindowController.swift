@@ -42,20 +42,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
     private var shortcutsButton: NSButton?
     private var loginSwitch: NSSwitch?
     private var hoverPinSwitch: NSSwitch?
-    private var updateCheckFrequencyPopup: NSPopUpButton?
-    private var updateCheckFrequencyDetailLabel: NSTextField?
-    private var updateCurrentLabel: NSTextField?
-    private var updateLatestButton: NSButton?
-    private var updateArrowView: NSImageView?
-    private var updateStatusLabel: NSTextField?
-    private var updateProgress: NSProgressIndicator?
-    private var updateCheckButton: NSButton?
-    private var updateDownloadButton: NSButton?
-    private var updateCancelButton: NSButton?
-    private var updateRetryButton: NSButton?
-    private var updateRevealButton: NSButton?
-    private var updateOpenButton: NSButton?
-    private var updateInstallButton: NSButton?
+    private lazy var updateSection = SettingsUpdateSection(
+        updates: runtime.updates,
+        currentFrequency: { [unowned runtime] in runtime.settings.updateCheckFrequency },
+        setFrequency: { [unowned runtime] frequency in
+            runtime.setUpdateCheckFrequency(frequency)
+        }
+    )
     private var licenseStatusLabel: NSTextField?
     private var licenseKeyField: LicenseKeyTextField?
     private var licenseFeedbackRow: NSStackView?
@@ -351,7 +344,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
             color: .secondaryLabelColor
         )
         let header = SettingsPageHeaderView(
-            symbolName: availableSymbol(category.symbolName, fallback: category.fallbackSymbolName),
+            symbolName: settingsSymbolName(category.symbolName, fallback: category.fallbackSymbolName),
             tint: category.tint,
             title: title,
             subtitle: subtitle,
@@ -425,15 +418,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
         )
         hoverPinSwitch = hoverPin
 
-        let frequency = NSPopUpButton(frame: .zero, pullsDown: false)
-        frequency.target = self
-        frequency.action = #selector(updateCheckFrequencyChanged(_:))
-        frequency.controlSize = .regular
-        frequency.translatesAutoresizingMaskIntoConstraints = false
-        frequency.widthAnchor.constraint(equalToConstant: 168).isActive = true
-        updateCheckFrequencyPopup = frequency
-        reloadUpdateCheckFrequencyPopup()
-
         return makeGroupedRows([
             makeSettingRow(symbol: "globe", tint: .systemBlue, titleKey: .settingsLanguage, detailKey: .settingsLanguageDetail, trailing: popup),
             makeSettingRow(
@@ -451,10 +435,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
                 tint: .systemTeal,
                 titleKey: .settingsAutomaticUpdates,
                 detailKey: .settingsAutomaticUpdatesDetail,
-                trailing: frequency,
-                bindDetail: { [weak self] label in self?.updateCheckFrequencyDetailLabel = label }
+                trailing: updateSection.makeFrequencyPopup(),
+                bindDetail: updateSection.bindFrequencyDetail
             ),
-            makeUpdateStatusRow(),
+            makeSettingRow(
+                symbol: "arrow.down",
+                tint: .systemBlue,
+                titleKey: .settingsUpdates,
+                detailKey: nil,
+                trailing: NSView(),
+                footer: updateSection.makeStatusFooter()
+            ),
             makeSettingRow(
                 symbol: "questionmark",
                 tint: .systemPurple,
@@ -633,7 +624,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
         ]
         for (symbol, tint, titleKey, detailKey) in rows {
             let icon = SettingsRowIconView(
-                symbolName: availableSymbol(symbol, fallback: "square.grid.2x2.fill"),
+                symbolName: settingsSymbolName(symbol, fallback: "square.grid.2x2.fill"),
                 title: L10n.text(titleKey),
                 tint: tint
             )
@@ -823,7 +814,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
         let configuration = NSImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
             .applying(.preferringMonochrome())
         licenseActiveIcon?.image = NSImage(
-            systemSymbolName: availableSymbol(name, fallback: "checkmark.circle.fill"),
+            systemSymbolName: settingsSymbolName(name, fallback: "checkmark.circle.fill"),
             accessibilityDescription: L10n.text(offline ? .licenseOfflineTitle : .licenseActiveTitle)
         )?.withSymbolConfiguration(configuration)
         licenseActiveIcon?.contentTintColor = tint
@@ -1399,7 +1390,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
     ) -> NSView {
         let icon = SettingsRowIconView(
             image: customIcon ?? NSImage(
-                systemSymbolName: availableSymbol(symbol, fallback: fallbackSymbol),
+                systemSymbolName: settingsSymbolName(symbol, fallback: fallbackSymbol),
                 accessibilityDescription: L10n.text(titleKey)
             ),
             title: L10n.text(titleKey),
@@ -1517,7 +1508,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
         applyGutterAccessibility()
 
         let icon = SettingsRowIconView(
-            symbolName: availableSymbol("arrow.left.and.right", fallback: "rectangle.split.2x1"),
+            symbolName: settingsSymbolName("arrow.left.and.right", fallback: "rectangle.split.2x1"),
             title: L10n.text(.settingsGutter),
             tint: .systemOrange
         )
@@ -1716,12 +1707,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
         return container
     }
 
-    private func availableSymbol(_ preferred: String, fallback: String? = nil) -> String {
-        if NSImage(systemSymbolName: preferred, accessibilityDescription: nil) != nil { return preferred }
-        if let fallback, NSImage(systemSymbolName: fallback, accessibilityDescription: nil) != nil { return fallback }
-        return "circle.fill"
-    }
-
     @objc private func categoryChanged(_ sender: SettingsSidebarControl) {
         guard let category = SettingsCategory(rawValue: sender.selectedSegment) else { return }
         if selectedCategory == .keyboard, category != .keyboard, recordingID != nil {
@@ -1796,10 +1781,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
         refreshWorkspaceCaptureSetting()
         loginSwitch?.setAccessibilityLabel(L10n.text(.settingsLaunchAtLogin))
         hoverPinSwitch?.setAccessibilityLabel(L10n.text(.settingsHoverPin))
-        reloadUpdateCheckFrequencyPopup()
         refreshLicenseStatus()
         refreshLoginSwitch()
-        refreshUpdateStatus()
+        updateSection.applyLanguage()
         shakeIntensityLabel?.stringValue = L10n.shakeIntensity(runtime.settings.shakeIntensity)
         shakeIntensityHint?.stringValue = L10n.text(.settingsShakeIntensityHint)
         shakeIntensitySlider?.setAccessibilityLabel(L10n.text(.settingsShakeIntensityHint))
@@ -1824,44 +1808,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
         case .system: 0
         case .english: 1
         case .chineseSimplified: 2
-        }
-    }
-
-    private func reloadUpdateCheckFrequencyPopup() {
-        guard let popup = updateCheckFrequencyPopup else { return }
-        let selected = runtime.settings.updateCheckFrequency
-        popup.removeAllItems()
-        for frequency in UpdateCheckFrequency.allCases {
-            popup.addItem(withTitle: L10n.text(Self.updateCheckFrequencyTitleKey(frequency)))
-            popup.lastItem?.representedObject = frequency.rawValue
-        }
-        if let index = UpdateCheckFrequency.allCases.firstIndex(of: selected) {
-            popup.selectItem(at: index)
-        }
-        popup.setAccessibilityLabel(L10n.text(.settingsAutomaticUpdates))
-        applyUpdateCheckFrequencyDetail()
-    }
-
-    private func applyUpdateCheckFrequencyDetail() {
-        let key = Self.updateCheckFrequencyDetailKey(runtime.settings.updateCheckFrequency)
-        updateCheckFrequencyDetailLabel?.stringValue = L10n.text(key)
-    }
-
-    private static func updateCheckFrequencyTitleKey(_ frequency: UpdateCheckFrequency) -> L10nKey {
-        switch frequency {
-        case .onLaunch: .settingsUpdateCheckOnLaunch
-        case .daily: .settingsUpdateCheckDaily
-        case .weekly: .settingsUpdateCheckWeekly
-        case .manual: .settingsUpdateCheckManual
-        }
-    }
-
-    private static func updateCheckFrequencyDetailKey(_ frequency: UpdateCheckFrequency) -> L10nKey {
-        switch frequency {
-        case .onLaunch: .settingsUpdateCheckOnLaunchDetail
-        case .daily: .settingsUpdateCheckDailyDetail
-        case .weekly: .settingsUpdateCheckWeeklyDetail
-        case .manual: .settingsUpdateCheckManualDetail
         }
     }
 
@@ -2073,279 +2019,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTextFieldDel
         gutterSlider?.setAccessibilityValue(value)
     }
 
-    private func makeUpdateStatusRow() -> NSView {
-        let current = NSTextField(labelWithString: "")
-        current.font = .systemFont(ofSize: 12)
-        current.textColor = .secondaryLabelColor
-        current.alignment = .left
-        current.maximumNumberOfLines = 1
-        current.lineBreakMode = .byTruncatingTail
-        current.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        updateCurrentLabel = current
-
-        let latest = NSButton(title: "", target: self, action: #selector(downloadUpdate))
-        latest.isBordered = false
-        latest.bezelStyle = .inline
-        latest.font = .systemFont(ofSize: 13, weight: .semibold)
-        latest.contentTintColor = .controlAccentColor
-        latest.alignment = .left
-        latest.lineBreakMode = .byTruncatingTail
-        latest.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        latest.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        updateLatestButton = latest
-
-        let status = NSTextField(wrappingLabelWithString: "")
-        status.font = .systemFont(ofSize: 12)
-        status.textColor = .labelColor
-        status.alignment = .left
-        updateStatusLabel = status
-
-        let arrow = NSImageView()
-        arrow.image = NSImage(
-            systemSymbolName: availableSymbol("arrow.right", fallback: "chevron.right"),
-            accessibilityDescription: nil
-        )
-        arrow.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-        arrow.contentTintColor = .tertiaryLabelColor
-        arrow.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            arrow.widthAnchor.constraint(equalToConstant: 12),
-            arrow.heightAnchor.constraint(equalToConstant: 12),
-        ])
-        arrow.setContentHuggingPriority(.required, for: .horizontal)
-        arrow.setContentCompressionResistancePriority(.required, for: .horizontal)
-        arrow.setAccessibilityElement(false)
-        updateArrowView = arrow
-
-        let comparison = NSStackView(views: [current, arrow, latest])
-        comparison.orientation = .horizontal
-        comparison.alignment = .centerY
-        comparison.spacing = 6
-        comparison.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        comparison.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        let progress = NSProgressIndicator()
-        progress.style = .bar
-        progress.minValue = 0
-        progress.maxValue = 1
-        progress.isIndeterminate = false
-        progress.isDisplayedWhenStopped = false
-        progress.controlSize = .small
-        progress.translatesAutoresizingMaskIntoConstraints = false
-        progress.heightAnchor.constraint(equalToConstant: 12).isActive = true
-        updateProgress = progress
-
-        let check = localizedButton(.settingsCheckForUpdates, action: #selector(checkForUpdatesNow))
-        let download = localizedButton(.settingsDownloadUpdate, action: #selector(downloadUpdate))
-        let cancel = localizedButton(.settingsCancelUpdate, action: #selector(cancelUpdateDownload))
-        let retry = localizedButton(.settingsRetryUpdate, action: #selector(retryUpdate))
-        let reveal = localizedButton(.settingsShowInstaller, action: #selector(revealDownloadedUpdate))
-        let open = localizedButton(.settingsOpenInstaller, action: #selector(openDownloadedUpdate))
-        let install = localizedButton(.settingsInstallAndRestart, action: #selector(installDownloadedUpdate))
-        for button in [check, download, cancel, retry, reveal, open, install] {
-            button.bezelStyle = .rounded
-            button.controlSize = .small
-        }
-        updateCheckButton = check
-        updateDownloadButton = download
-        updateCancelButton = cancel
-        updateRetryButton = retry
-        updateRevealButton = reveal
-        updateOpenButton = open
-        updateInstallButton = install
-
-        let actions = NSStackView(views: [check, download, cancel, retry, install, reveal, open])
-        actions.orientation = .horizontal
-        actions.alignment = .centerY
-        actions.spacing = 8
-
-        let footer = NSStackView(views: [comparison, status, progress, actions])
-        footer.orientation = .vertical
-        footer.alignment = .leading
-        footer.spacing = 6
-        refreshUpdateStatus()
-        return makeSettingRow(
-            symbol: "arrow.down",
-            tint: .systemBlue,
-            titleKey: .settingsUpdates,
-            detailKey: nil,
-            trailing: NSView(),
-            footer: footer
-        )
-    }
-
     func refreshUpdateStatus() {
-        reloadUpdateCheckFrequencyPopup()
-        let locale = LanguageCenter.language.locale
-        let current = runtime.updates.currentVersionText
-        updateCurrentLabel?.stringValue = String(format: L10n.text(.settingsUpdateCurrent), locale: locale, current)
-        var latestVersion = runtime.updates.record.lastKnownLatestVersion
-        if latestVersion?.isEmpty == true {
-            latestVersion = nil
-        }
-        var status = ""
-        var checking = false
-        var downloading = false
-        var available = false
-        var downloaded = false
-        var failed = false
-        var fraction = 0.0
-        var offerVersion: String?
-        var installing = false
-        let inPlace = runtime.updates.canInstallInPlace
-        switch runtime.updates.phase {
-        case .idle:
-            break
-        case .checking:
-            checking = true
-            status = L10n.text(.settingsUpdateChecking)
-        case .upToDate(_, let value):
-            latestVersion = value
-            status = L10n.text(.settingsUpdateUpToDate)
-        case .available(let offer):
-            available = true
-            offerVersion = offer.latestVersion.description
-            latestVersion = offer.latestVersion.description
-            status = String(
-                format: L10n.text(inPlace ? .settingsUpdateAvailableInstall : .settingsUpdateAvailable),
-                locale: locale,
-                offer.latestVersion.description
-            )
-        case .downloading(let offer, let received, let expected):
-            downloading = true
-            latestVersion = offer.latestVersion.description
-            let total = expected > 0 ? expected : Int64(offer.asset.size)
-            fraction = total > 0 ? Double(received) / Double(total) : 0
-            let percent = Int((fraction * 100).rounded())
-            status = String(format: L10n.text(.settingsUpdateDownloading), locale: locale, percent)
-        case .downloaded(let offer, _):
-            downloaded = true
-            latestVersion = offer.latestVersion.description
-            status = L10n.text(Self.downloadedStatusKey(runtime.updates.installEligibility))
-        case .installing(let offer, _):
-            installing = true
-            latestVersion = offer.latestVersion.description
-            status = L10n.text(.settingsUpdateInstalling)
-        case .failed(let message, _):
-            failed = true
-            status = message
-        }
-        let showComparison = latestVersion.map { isNewerUpdate($0, than: current) } ?? false
-        if showComparison, let latestVersion {
-            updateLatestButton?.title = String(format: L10n.text(.settingsUpdateLatest), locale: locale, latestVersion)
-            updateLatestButton?.isHidden = false
-            updateArrowView?.isHidden = false
-        } else {
-            updateLatestButton?.isHidden = true
-            updateArrowView?.isHidden = true
-            if status.isEmpty,
-               let latestVersion,
-               AppVersion.parse(latestVersion) != nil,
-               !isNewerUpdate(latestVersion, than: current) {
-                status = L10n.text(.settingsUpdateUpToDate)
-            }
-        }
-        if status.isEmpty, !showComparison, !available, !downloaded, !checking, !downloading, !installing, !failed {
-            status = L10n.text(.settingsUpdateNotChecked)
-        }
-        updateStatusLabel?.stringValue = status
-        updateStatusLabel?.isHidden = status.isEmpty
-        updateProgress?.doubleValue = fraction
-        if downloading || installing {
-            updateProgress?.startAnimation(nil)
-        } else {
-            updateProgress?.stopAnimation(nil)
-        }
-        updateProgress?.isHidden = !(downloading || installing)
-        updateProgress?.isIndeterminate = installing
-        updateCheckButton?.isEnabled = !checking && !downloading && !installing
-        updateCheckButton?.isHidden = downloading || installing
-        updateDownloadButton?.isHidden = !available
-        if available, let offerVersion {
-            updateDownloadButton?.title = String(
-                format: L10n.text(inPlace ? .settingsDownloadAndInstallVersion : .settingsDownloadUpdateVersion),
-                locale: locale,
-                offerVersion
-            )
-        } else {
-            updateDownloadButton?.title = L10n.text(inPlace ? .settingsDownloadAndInstall : .settingsDownloadUpdate)
-        }
-        updateLatestButton?.isEnabled = !checking && !downloading && !installing
-        updateLatestButton?.setAccessibilityLabel(updateLatestButton?.title ?? "")
-        updateCancelButton?.isHidden = !downloading
-        updateRetryButton?.isHidden = !failed
-        updateRevealButton?.isHidden = !downloaded
-        updateOpenButton?.isHidden = !(downloaded && !inPlace)
-        updateInstallButton?.isHidden = !(downloaded && inPlace)
-        if downloaded, let latestVersion, inPlace {
-            updateInstallButton?.title = String(
-                format: L10n.text(.settingsInstallAndRestartVersion),
-                locale: locale,
-                latestVersion
-            )
-        } else {
-            updateInstallButton?.title = L10n.text(.settingsInstallAndRestart)
-        }
-    }
-
-    private func isNewerUpdate(_ latest: String, than current: String) -> Bool {
-        guard let latestVersion = AppVersion.parse(latest),
-              let currentVersion = AppVersion.parse(current)
-        else { return false }
-        return currentVersion < latestVersion
-    }
-
-    private static func downloadedStatusKey(_ eligibility: UpdateInstallEligibility) -> L10nKey {
-        switch eligibility {
-        case .ready:
-            return .settingsUpdateDownloadedReady
-        case .unsupported(.debugBuild):
-            return .settingsUpdateDownloadedDebug
-        case .unsupported(.translocated):
-            return .settingsUpdateDownloadedTranslocated
-        case .unsupported(.unwritable):
-            return .settingsUpdateDownloadedUnwritable
-        case .unsupported(.unexpectedBundleID), .unsupported(.unsignedOrAdHocCurrent), .unsupported(.teamMismatch):
-            return .settingsUpdateDownloadedBlocked
-        case .unsupported(.invalidSignature):
-            return .settingsUpdateDownloadedBlocked
-        }
-    }
-
-    @objc private func updateCheckFrequencyChanged(_ sender: NSPopUpButton) {
-        guard let raw = sender.selectedItem?.representedObject as? String,
-              let frequency = UpdateCheckFrequency(rawValue: raw)
-        else { return }
-        runtime.setUpdateCheckFrequency(frequency)
-        applyUpdateCheckFrequencyDetail()
-    }
-
-    @objc private func checkForUpdatesNow() {
-        Task { await runtime.updates.checkNow() }
-    }
-
-    @objc private func downloadUpdate() {
-        runtime.updates.startUserRequestedUpdate()
-    }
-
-    @objc private func cancelUpdateDownload() {
-        runtime.updates.cancelDownload()
-    }
-
-    @objc private func retryUpdate() {
-        runtime.updates.retry()
-    }
-
-    @objc private func revealDownloadedUpdate() {
-        runtime.updates.revealInstaller()
-    }
-
-    @objc private func openDownloadedUpdate() {
-        runtime.updates.openInstaller()
-    }
-
-    @objc private func installDownloadedUpdate() {
-        runtime.updates.startUserRequestedUpdate()
+        updateSection.refreshUpdateStatus()
     }
 
     @objc private func toggleLogin(_ sender: NSSwitch) {
@@ -3440,4 +3115,10 @@ private final class SettingsSidebarButton: NSButton {
     override func drawFocusRingMask() {
         NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: 7, yRadius: 7).fill()
     }
+}
+
+func settingsSymbolName(_ preferred: String, fallback: String? = nil) -> String {
+    if NSImage(systemSymbolName: preferred, accessibilityDescription: nil) != nil { return preferred }
+    if let fallback, NSImage(systemSymbolName: fallback, accessibilityDescription: nil) != nil { return fallback }
+    return "circle.fill"
 }

@@ -139,7 +139,7 @@ final class AppRuntime {
         menuBar = MenuBarController(runtime: self)
         menuBar?.install()
 
-        drag.start()
+        drag.setEnabled(settings.snapEnabled)
         hotkeys.start()
         workspace.start()
         pins.start()
@@ -1242,8 +1242,7 @@ final class AppRuntime {
     }
 
     func accessibilityGranted() {
-        drag.stop()
-        drag.start()
+        drag.setEnabled(settings.snapEnabled)
         hotkeys.reregister()
         refreshTrustChrome()
         Log.trust.info("Accessibility granted")
@@ -1345,6 +1344,7 @@ final class AppRuntime {
         if !enabled, engine.isSessionActive {
             engine.cancelSession()
         }
+        drag.setEnabled(enabled)
     }
 
     func setPreviewLayoutOnSelect(_ enabled: Bool) {

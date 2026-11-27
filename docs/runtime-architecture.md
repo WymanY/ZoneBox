@@ -68,3 +68,19 @@ Core tests can fail the execution contract without a TEST_HOST:
 - SnapSessionReducerTests: the old SnapEngineTests file, which never tested SnapEngine
 
 AppKit overlay visibility, ScreenCaptureKit mirrors, and real mouse-up on a foreign window remain manual.
+
+## Pointer sampling baseline
+
+With snapping enabled, DragMonitor samples the physical button at 30 Hz so a missed mouse-up can still finish a drag. Turning snapping off removes its event monitors and timer. Turning it back on restores them immediately.
+
+Run `swift script/sample_process_activity.swift <ZoneBox-PID> 8` against the signed Debug app. Sample idle twice with snapping on, sample while continuously Shift-dragging a disposable window, then sample idle twice with snapping off. Use the same screen and settings for both builds. Check the drag session in `snap.jsonl` for the drop source and the final frame error.
+
+On an Apple M1 running macOS 27.2.1, the following samples used one display and a separate Debug data directory. CPU is a percentage of one core. Wakeups are process-attributed interrupt wakeups per second. The idle figures are the means of two eight-second samples, and the drag figures are single eight-second samples.
+
+| Scenario | CPU before | CPU after | Wakeups/s before | Wakeups/s after |
+| --- | ---: | ---: | ---: | ---: |
+| Idle, snapping on | 0.70% | 0.69% | 32.36 | 32.29 |
+| Continuous drag | 13.72% | 16.19% | 34.75 | 30.73 |
+| Idle, snapping off | 0.41% | 0.30% | 32.11 | 2.37 |
+
+The post-change drag ended through the polling fallback. Its requested and observed frames matched after 300 ms. Repeat the drag run for comparisons of active CPU cost.

@@ -16,8 +16,9 @@ final class DragMonitor {
     private var capturedRef: WindowRef?
     private var scrollAccumulator: CGFloat = 0
 
-    func start() {
+    func setEnabled(_ enabled: Bool) {
         stop()
+        guard enabled else { return }
         let kinds: NSEvent.EventTypeMask = [
             .leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown, .flagsChanged, .mouseMoved, .scrollWheel,
         ]
@@ -49,6 +50,7 @@ final class DragMonitor {
         leftButtonHeld = false
         upSent = false
         holdGeneration += 1
+        scrollAccumulator = 0
         lastSample = nil
         capturedRef = nil
     }
@@ -209,10 +211,12 @@ final class DragMonitor {
     }
 
     private func samplePointerState() {
+        guard sampleTimer != nil else { return }
+        let pressed = (NSEvent.pressedMouseButtons & 1) != 0
+        guard pressed || leftButtonHeld else { return }
         let location = NSEvent.mouseLocation
         let modifiers = Self.modifiers(flags: NSEvent.modifierFlags)
-        guard (NSEvent.pressedMouseButtons & 1) != 0 else {
-            guard leftButtonHeld else { return }
+        if !pressed {
             let mouse = SnapMouseEvent(
                 kind: .leftUp,
                 locationAppKit: location,
