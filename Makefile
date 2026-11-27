@@ -1,4 +1,4 @@
-.PHONY: project build test audit-update-install
+.PHONY: project build test audit-update-install audit-storage-save
 
 # Unsigned verification must not replace the signed app used by build_and_run.sh.
 VERIFY_DERIVED_DATA := .build/VerificationDerivedData
@@ -20,3 +20,6 @@ test:
 
 audit-update-install:
 	bash script/run_update_install_audit.sh
+
+audit-storage-save: build
+	bash script/run_storage_save_regression.sh

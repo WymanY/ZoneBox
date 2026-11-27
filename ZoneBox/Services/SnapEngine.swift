@@ -988,9 +988,13 @@ final class SnapEngine {
         outcome = "no-display"
         guard let area else { return }
         displayID = area.display.id
-        runtime.document.assign(layoutID: pending.layoutID, to: area.display.id)
-        runtime.markLayoutUsed(pending.layoutID)
-        runtime.persist()
+        var next = runtime.document
+        next.assign(layoutID: pending.layoutID, to: area.display.id)
+        next.markLayoutUsed(pending.layoutID)
+        guard runtime.saveDocument(next) else {
+            outcome = "save-failed"
+            return
+        }
         runtime.reloadMenu()
         sessionLayoutID = pending.layoutID
         outcome = "assigned"

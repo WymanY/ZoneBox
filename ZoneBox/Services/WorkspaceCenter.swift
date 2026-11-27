@@ -260,19 +260,23 @@ final class WorkspaceCenter {
     func updateProfile(_ profile: WorkspaceProfile) {
         var copy = profile
         copy.updatedAt = Date()
-        runtime.document.upsertProfile(copy)
-        runtime.persist()
+        var next = runtime.document
+        next.upsertProfile(copy)
+        guard runtime.saveDocument(next) else {
+            runtime.refreshWorkspaceSettings()
+            return
+        }
         runtime.reloadMenu()
         runtime.refreshWorkspaceSettings()
         updateCensus()
     }
 
     func deleteProfile(id: WorkspaceProfile.ID) {
-        guard runtime.document.deleteProfile(id: id) else { return }
+        var next = runtime.document
+        guard next.deleteProfile(id: id), runtime.saveDocument(next) else { return }
         pending.removeAll()
         observed.removeAll()
         ignoredWindows.removeAll()
-        runtime.persist()
         runtime.reloadMenu()
         runtime.refreshWorkspaceSettings()
         updateCensus()
@@ -343,9 +347,7 @@ final class WorkspaceCenter {
            var existingMatch = runtime.document.profiles.first(where: { $0.hasSameArrangement(as: sections) })
         {
             existingMatch.updatedAt = Date()
-            runtime.document.upsertProfile(existingMatch)
-            runtime.document.activeProfileID = existingMatch.id
-            runtime.persist()
+            guard saveActiveProfile(existingMatch) else { return }
             runtime.reloadMenu()
             runtime.refreshWorkspaceSettings()
             resetBaseline()
@@ -372,9 +374,7 @@ final class WorkspaceCenter {
             createdAt: existing?.createdAt ?? now,
             updatedAt: now
         )
-        runtime.document.upsertProfile(profile)
-        runtime.document.activeProfileID = profile.id
-        runtime.persist()
+        guard saveActiveProfile(profile) else { return }
         runtime.reloadMenu()
         runtime.refreshWorkspaceSettings()
         resetBaseline()
@@ -403,10 +403,15 @@ final class WorkspaceCenter {
         )
     }
 
+    private func saveActiveProfile(_ profile: WorkspaceProfile) -> Bool {
+        var next = runtime.document
+        next.upsertProfile(profile)
+        next.activeProfileID = profile.id
+        return runtime.saveDocument(next)
+    }
+
     private func restoreUndoSnapshot(_ snapshot: WorkspaceProfile) {
-        runtime.document.upsertProfile(snapshot)
-        runtime.document.activeProfileID = snapshot.id
-        runtime.persist()
+        guard saveActiveProfile(snapshot) else { return }
         runtime.reloadMenu()
         runtime.refreshWorkspaceSettings()
         updateCensus()
@@ -572,8 +577,9 @@ final class WorkspaceCenter {
         }
         await bringRestoredWorkspaceToFront(windows: foregroundWindows)
 
-        runtime.document.activeProfileID = profile.id
-        runtime.persist()
+        var next = runtime.document
+        next.activeProfileID = profile.id
+        let savedActiveProfile = runtime.saveDocument(next)
         runtime.reloadMenu()
         runtime.refreshWorkspaceSettings()
         resetBaseline()
@@ -595,7 +601,7 @@ final class WorkspaceCenter {
             disconnectedCount: outcome.skippedDisplayIDs.count,
             applicationName: applicationName(for:)
         )
-        if !feedback.detail.isEmpty {
+        if savedActiveProfile, !feedback.detail.isEmpty {
             showFeedback(
                 title: L10n.text(feedback.titleKey),
                 detail: feedback.detail,

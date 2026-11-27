@@ -194,9 +194,9 @@ final class WelcomeLayoutsPage: NSView, WelcomePage {
         if let existing = runtime.document.layouts.first(where: {
             LayoutTemplates.matchingEditorPresetIndex(for: $0, workAreaAX: workAX) == presetIndex
         }) {
-            runtime.selectLayout(existing, on: area.display.id)
+            guard runtime.selectLayout(existing, on: area.display.id) else { return }
         } else {
-            _ = runtime.saveLayout(preset, to: area.display.id)
+            guard runtime.saveLayout(preset, to: area.display.id) else { return }
         }
         runtime.previewZones(on: area.display.id)
         selectedIndex = index

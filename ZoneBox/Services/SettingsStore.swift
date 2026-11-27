@@ -9,24 +9,34 @@ public struct SettingsStore: Sendable {
     }
 
     public func load() throws -> AppSettings {
+        try loadWithStatus().settings
+    }
+
+    public func loadWithStatus() throws -> (settings: AppSettings, recoveredFromCorruption: Bool) {
         let fm = FileManager.default
-        if !fm.fileExists(atPath: fileURL.path) {
-            try save(.default)
-            return .default
-        }
-        let data = try Data(contentsOf: fileURL)
+        let data: Data
         do {
-            return try JSONCoding.decoder().decode(AppSettings.self, from: data)
-        } catch {
-            // Fall back to defaults so a bad file never blocks launch, but
-            // keep the original beside it: the next save would otherwise
-            // overwrite the user's only copy without a trace.
-            Log.store.error(
-                "Settings decode failed; using defaults path=\(self.fileURL.lastPathComponent, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
-            )
-            JSONCoding.quarantineCorruptFile(at: fileURL)
+            data = try Data(contentsOf: fileURL)
+        } catch CocoaError.fileReadNoSuchFile {
             try save(.default)
-            return .default
+            return (.default, false)
+        }
+        do {
+            return (try JSONCoding.decoder().decode(AppSettings.self, from: data), false)
+        } catch {
+            // Decode consent independently of damaged display, shortcut or layout preferences.
+            struct Consent: Decodable { let analyticsEnabled: Bool }
+            var recovered = AppSettings.recoveryDefaults
+            if let consent = try? JSONCoding.decoder().decode(Consent.self, from: data) {
+                recovered.analyticsEnabled = consent.analyticsEnabled
+            }
+            Log.store.error("Settings decode failed; preserving the original and recovering preferences")
+            // Keep the primary in place until its replacement is durable. A failed save
+            // must not make the next launch look like a new installation.
+            let original = fileURL.appendingPathExtension("corrupt-" + UUID().uuidString)
+            try fm.copyItem(at: fileURL, to: original)
+            try save(recovered)
+            return (recovered, true)
         }
     }
 

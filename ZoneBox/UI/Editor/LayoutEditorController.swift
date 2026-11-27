@@ -1138,10 +1138,10 @@ final class LayoutEditorController: NSObject {
                     return
                 }
                 let enteredName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                self.commitSave(
-                    requestedName: enteredName.isEmpty ? defaultName : enteredName,
-                    createsCopy: kind.createsCopy
-                )
+                let name = enteredName.isEmpty ? defaultName : enteredName
+                if !self.commitSave(requestedName: name, createsCopy: kind.createsCopy) {
+                    self.promptForSaveName(defaultName: name, kind: kind)
+                }
             }
         }
         DispatchQueue.main.async { [weak alert, weak field] in
@@ -1151,8 +1151,9 @@ final class LayoutEditorController: NSObject {
         }
     }
 
-    private func commitSave(requestedName: String?, createsCopy: Bool) {
-        guard let transaction else { return }
+    @discardableResult
+    private func commitSave(requestedName: String?, createsCopy: Bool) -> Bool {
+        guard let transaction else { return false }
         if let layout = transaction.layoutForCommit(
             existingNames: runtime.document.layouts.map(\.name),
             requestedName: requestedName,
@@ -1160,10 +1161,11 @@ final class LayoutEditorController: NSObject {
         ) {
             guard runtime.saveLayout(layout, to: transaction.targetDisplayID) else {
                 NSSound.beep()
-                return
+                return false
             }
         }
         dismiss()
+        return true
     }
 
     @objc func cancel() {

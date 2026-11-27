@@ -58,6 +58,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var captureWorkspaceHotkey: KeyChord
     public var settingsHotkey: KeyChord
     public var onboardingCompletedVersion: Int
+    public var analyticsEnabled: Bool
 
     public static let controlOption: UInt32 = CarbonModifier.controlOption
 
@@ -119,8 +120,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
             carbonModifiers: controlOption | CarbonModifier.shift
         ),
         settingsHotkey: KeyChord(keyCode: HardwareKeyCode.comma, carbonModifiers: CarbonModifier.command),
-        onboardingCompletedVersion: 0
+        onboardingCompletedVersion: 0,
+        analyticsEnabled: true
     )
+
+    public static var recoveryDefaults: AppSettings {
+        var settings = AppSettings.default
+        settings.analyticsEnabled = false
+        return settings
+    }
 
     public static let zoneKeyCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
 }
@@ -188,6 +196,8 @@ extension AppSettings {
         settingsHotkey = try c.decodeIfPresent(KeyChord.self, forKey: .settingsHotkey) ?? defaults.settingsHotkey
         onboardingCompletedVersion = try c.decodeIfPresent(Int.self, forKey: .onboardingCompletedVersion)
             ?? defaults.onboardingCompletedVersion
+        analyticsEnabled = c.contains(.analyticsEnabled)
+            ? try c.decode(Bool.self, forKey: .analyticsEnabled) : defaults.analyticsEnabled
     }
 
     static func includingOwnIdentities(_ bundleIDs: [String]) -> [String] {

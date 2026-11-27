@@ -35,6 +35,7 @@ public enum L10nKey: String, Sendable, CaseIterable {
     case storeRecoveredDetail
     case storeResetTitle
     case storeResetDetail
+    case storeSaveFailedTitle
     case storeUnavailableTitle
     case storeUnavailableDetail
     case storeRecoveryContinue
@@ -822,6 +823,7 @@ public enum L10n {
         .storeRecoveredDetail: "The saved layout file could not be read. ZoneBox restored the most recent available backup. Your original file has been kept for inspection.",
         .storeResetTitle: "Saved layouts could not be restored",
         .storeResetDetail: "The saved layout file is damaged and no usable backup was found. ZoneBox is using default layouts. The original file has been kept; choose Show Files to locate it.",
+        .storeSaveFailedTitle: "Couldn’t save layout or workspace changes",
         .storeUnavailableTitle: "Saved layouts are unavailable",
         .storeUnavailableDetail: "ZoneBox could not safely load your layouts. The file may be unreadable or belong to a newer version. Your original files are preserved. Changes to layouts and workspaces will not be saved in this session. Check the files or reopen the newer version, then restart ZoneBox.",
         .storeRecoveryContinue: "Continue",
@@ -1380,6 +1382,7 @@ public enum L10n {
         .storeRecoveredDetail: "保存的布局文件无法读取，ZoneBox 已恢复最近可用的备份。原文件已保留，可查看并核对。",
         .storeResetTitle: "无法恢复已保存的布局",
         .storeResetDetail: "布局文件已损坏，且没有可用备份。ZoneBox 正在使用默认布局。原文件已保留，点击“查看文件”可找到它。",
+        .storeSaveFailedTitle: "布局或工作区更改保存失败",
         .storeUnavailableTitle: "无法读取已保存的布局",
         .storeUnavailableDetail: "ZoneBox 无法安全读取布局文件，可能是文件不可读或由更新版本创建。原文件已保留，本次运行中的布局和工作区更改不会保存。请检查文件或使用更新版本打开，然后重新启动 ZoneBox。",
         .storeRecoveryContinue: "继续",

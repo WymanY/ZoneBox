@@ -8,18 +8,48 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.fileURL.lastPathComponent, "settings.json")
     }
 
-    func testCorruptSettingsFileIsQuarantinedAndReplacedWithDefaults() throws {
+    func testCorruptSettingsFileIsPreservedAndAnalyticsStaysOffAcrossLaunches() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = SettingsStore(directory: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try Data("{not json".utf8).write(to: store.fileURL)
 
-        XCTAssertEqual(try store.load(), .default)
+        XCTAssertEqual(try store.load(), .recoveryDefaults)
 
         let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         XCTAssertTrue(names.contains("settings.json"), "defaults should be rewritten: \(names)")
         XCTAssertTrue(names.contains { $0.hasPrefix("settings.json.corrupt-") }, "original should be kept: \(names)")
-        XCTAssertEqual(try store.load(), .default)
+        XCTAssertEqual(try store.load(), .recoveryDefaults)
+    }
+
+    func testRecoveryReadsConsentIndependentlyOfCorruptAppearance() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SettingsStore(directory: dir)
+        XCTAssertTrue(try store.load().analyticsEnabled) // New installation
+        for (consent, expected) in [("false", false), ("true", true), ("null", false), ("1", false)] {
+            let damaged = Data("{\"activeFillOpacity\":{},\"analyticsEnabled\":\(consent)}".utf8)
+            try damaged.write(to: store.fileURL)
+            let result = try store.loadWithStatus()
+            XCTAssertTrue(result.recoveredFromCorruption)
+            XCTAssertEqual(result.settings.analyticsEnabled, expected)
+            XCTAssertEqual(try store.load().analyticsEnabled, expected)
+        }
+    }
+
+    func testFailedRecoveryWriteKeepsOriginalPreferenceForRetry() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SettingsStore(directory: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let damaged = Data(#"{"activeFillOpacity":{},"analyticsEnabled":false}"#.utf8)
+        try damaged.write(to: store.fileURL)
+        let blocker = store.fileURL.appendingPathExtension("tmp")
+        try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try store.loadWithStatus())
+        XCTAssertEqual(try Data(contentsOf: store.fileURL), damaged)
+        try FileManager.default.removeItem(at: blocker)
+        XCTAssertFalse(try store.load().analyticsEnabled)
     }
 
     func testDecodingPersistedExclusionsAddsMissingAppIdentities() throws {

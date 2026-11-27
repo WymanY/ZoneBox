@@ -545,8 +545,8 @@ final class DividerController {
                 minSizes: current.minSizes
             )
         }
-        if DividerPlan.geometryChanged(from: current.baseLayout, to: finalLayout) {
-            _ = runtime.saveLayout(finalLayout, to: current.displayID)
+        if DividerPlan.geometryChanged(from: current.baseLayout, to: finalLayout),
+           runtime.saveLayout(finalLayout, to: current.displayID) {
             Log.divider.info("Divider committed display=\(current.displayID.uuidString, privacy: .public)")
         }
         let resolved = (try? resolveLayout(

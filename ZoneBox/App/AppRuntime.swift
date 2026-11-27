@@ -51,6 +51,7 @@ final class AppRuntime {
     private var lastOrganizeSnapshot: [WindowIdentity: (window: AXWindow, frame: CGRect)] = [:]
     private var resolvedLayoutCache: [ResolvedLayoutCacheKey: [ResolvedZone]] = [:]
     private let snappableOwnWindowAllowlist = WindowNumberAllowlist()
+    private var canPersistSettings = true
     private var canPersistLayouts = true
 
     init() {
@@ -68,7 +69,9 @@ final class AppRuntime {
 
     func start(resume: OnboardingPage? = nil, forceTour: Bool = false, suppressTour: Bool = false) {
         mutations.force(.idle)
-        settings = (try? settingsStore.load()) ?? .default
+        let settingsLoad = try? settingsStore.loadWithStatus()
+        canPersistSettings = settingsLoad != nil
+        settings = settingsLoad?.settings ?? .recoveryDefaults
         var recovery: LayoutStore.Recovery?
         canPersistLayouts = true
         do {
@@ -503,9 +506,10 @@ final class AppRuntime {
     @discardableResult
     func saveLayout(_ layout: Layout, to displayID: DisplayIdentity.ID) -> Bool {
         guard displays.isActive(displayID: displayID) else { return false }
-        document.upsertAndAssign(layout, to: displayID)
-        document.markLayoutUsed(layout.id)
-        persist()
+        var next = document
+        next.upsertAndAssign(layout, to: displayID)
+        next.markLayoutUsed(layout.id)
+        guard saveDocument(next) else { return false }
         menuBar?.reloadMenu()
         return true
     }
@@ -520,25 +524,27 @@ final class AppRuntime {
         selectLayout(layout, on: area.display.id)
     }
 
-    func selectLayout(_ layout: Layout, on displayID: DisplayIdentity.ID) {
+    @discardableResult
+    func selectLayout(_ layout: Layout, on displayID: DisplayIdentity.ID) -> Bool {
         guard displays.isActive(displayID: displayID),
               let area = displays.workAreas.first(where: { $0.display.id == displayID })
         else {
             Log.overlay.error("Layout preview skipped because no active display was available")
-            return
+            return false
         }
-        document.assign(layoutID: layout.id, to: displayID)
-        document.markLayoutUsed(layout.id)
-        persist()
+        var next = document
+        next.assign(layoutID: layout.id, to: displayID)
+        next.markLayoutUsed(layout.id)
+        guard saveDocument(next) else { return false }
         menuBar?.reloadMenu()
         previewAssignedLayoutIfNeeded(layout, on: area)
+        return true
     }
 
     @discardableResult
     func deleteLayout(_ layout: Layout) -> Bool {
-        let deleted = document.deleteLayout(id: layout.id)
-        guard deleted else { return false }
-        persist()
+        var next = document
+        guard next.deleteLayout(id: layout.id), saveDocument(next) else { return false }
         menuBar?.reloadMenu()
         refreshWorkspaceSettings()
         if editor?.originalLayoutID == layout.id {
@@ -1316,10 +1322,6 @@ final class AppRuntime {
         }
     }
 
-    func markLayoutUsed(_ id: Layout.ID) {
-        document.markLayoutUsed(id)
-    }
-
     func setShowLayoutStrip(_ enabled: Bool) {
         settings.showLayoutStrip = enabled
         persistSettings()
@@ -1330,7 +1332,7 @@ final class AppRuntime {
         settings.captureFullyOccludedWindows = enabled
         // Save only — skip persistSettings()/reloadMenu() so the switch animation
         // is not interrupted by preview refresh and a full console rebuild.
-        try? settingsStore.save(settings)
+        if canPersistSettings { try? settingsStore.save(settings) }
         settingsWindow?.refreshWorkspaceCaptureSetting()
         menuBar?.refreshWorkspaceCaptureSetting()
     }
@@ -1454,15 +1456,50 @@ final class AppRuntime {
         }
     }
 
-    func persist() {
+    /// Startup and screen-change reconciliation may continue with a read-only document.
+    private func persist() {
+        if canPersistLayouts {
+            do { try layoutStore.save(document) }
+            catch { Log.store.error("Layout save failed: \(error.localizedDescription, privacy: .public)") }
+        }
+        refreshAfterDocumentChange()
+    }
+
+    func saveDocument(_ candidate: StoreDocument) -> Bool {
+        guard canPersistLayouts else {
+            showSaveFailure(.storeSaveFailedTitle, reason: L10n.text(.storeUnavailableDetail))
+            return false
+        }
+        do {
+            try layoutStore.save(candidate)
+        } catch {
+            Log.store.error("Layout save failed: \(error.localizedDescription, privacy: .public)")
+            showSaveFailure(.storeSaveFailedTitle, reason: error.localizedDescription)
+            return false
+        }
+        document = candidate
+        refreshAfterDocumentChange()
+        return true
+    }
+
+    private func showSaveFailure(_ title: L10nKey, reason: String) {
+        guard let screen = displays.area(containingAppKit: NSEvent.mouseLocation)
+            .flatMap({ displays.screen(for: $0.display.id) }) ?? NSScreen.main else { return }
+        organizeFeedback.show(
+            OrganizeFeedback(tone: .error, title: L10n.text(title), detail: reason,
+                             displayDuration: 8, detailLineLimit: 0),
+            on: screen
+        )
+    }
+
+    private func refreshAfterDocumentChange() {
         invalidateResolvedLayoutCache()
-        if canPersistLayouts { try? layoutStore.save(document) }
         persistSettings()
         divider.refresh()
     }
 
     func persistSettings() {
-        try? settingsStore.save(settings)
+        if canPersistSettings { try? settingsStore.save(settings) }
         overlay.settings = settings
         overlay.primaryFlipHeight = displays.primaryFlipHeight
         if overlay.isVisible {

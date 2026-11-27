@@ -57,6 +57,8 @@ Writes run off the main thread. The current file and four rotated files (`snap.1
 
 Each successful layout save updates `store.json.backup` beside `store.json` in the app's Application Support directory. If the primary file is damaged, ZoneBox keeps the original as `store.json.corrupt-<timestamp>`, restores the latest usable backup, and shows a recovery notice with **Show Files**. If no backup can be restored, the notice explains that default layouts are being used. Files that cannot be safely read or preserved, including a newer schema, disable layout/workspace saves for that session instead of being overwritten.
 
+To exercise save failures on a Mac desktop, run `make audit-storage-save`. It uses an isolated Debug data directory, makes it read-only, verifies the editor draft and workspace state after a failed save, then restores write access and retries.
+
 License validation runs while the app remains open, with checks on a timer, wake, activation, and network availability. Successful validations are reused for six hours; failed requests retain the existing offline entitlement and retry with rate limiting.
 
 The signed in-place update path has an additional machine-bound audit. Run `make audit-update-install` with `ZONEBOX_UPDATE_FIXTURE_APP` pointing to a signed 0.5.1 `ZoneBox.app` and `ZONEBOX_UPDATE_OLD_FIXTURE_APP` pointing to a signed 0.3.0 copy. The command fails when either fixture is missing instead of silently treating those tests as complete.

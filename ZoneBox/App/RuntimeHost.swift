@@ -43,15 +43,14 @@ protocol RuntimeWindowCataloging: AnyObject {
 
 @MainActor
 protocol RuntimeLayoutMutating: AnyObject {
-    var document: StoreDocument { get set }
-    func persist()
+    var document: StoreDocument { get }
+    func saveDocument(_ candidate: StoreDocument) -> Bool
     func saveLayout(_ layout: Layout, to displayID: DisplayIdentity.ID) -> Bool
     func resolvedZones(for area: WorkArea?) -> [ResolvedZone]
     func resolvedZones(for area: WorkArea?, layoutOverride: Layout.ID?) -> [ResolvedZone]
     func resolvedZones(layout: Layout, area: WorkArea) -> [ResolvedZone]
     func allResolvedLayouts(for area: WorkArea?) -> [(layout: Layout, zones: [ResolvedZone])]
     func gridCoverage(for area: WorkArea?, layoutOverride: Layout.ID?) -> (cells: [GridCell], gutter: CGFloat, workAreaAX: CGRect)
-    func markLayoutUsed(_ id: Layout.ID)
 }
 
 @MainActor
